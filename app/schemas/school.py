@@ -126,17 +126,36 @@ class TodayOut(ApiModel):
     total: int
 
 
+
+class CoverageTeacher(ApiModel):
+    teacher_id: str
+    teacher_name: Optional[str] = None
+
+
 class CoverageRow(ApiModel):
     class_id: int
+    class_name: Optional[str] = None
+
     subject_id: int
+    subject_name: Optional[str] = None
+
+    teacher_id: Optional[str] = None
+    teacher_name: Optional[str] = None
+
+    assigned_teachers: list[CoverageTeacher] = Field(default_factory=list)
+    sections: list[str] = Field(default_factory=list)
+
     planned_topics: int
     covered_topics: int
     percent: int
     status: str
+
     against_board: int
     admin_approved: int
+
     block_id: Optional[int] = None
     block_name: Optional[str] = None
+
 
 
 class CoverageTopic(ApiModel):
