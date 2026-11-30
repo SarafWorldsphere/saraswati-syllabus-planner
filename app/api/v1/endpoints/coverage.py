@@ -26,12 +26,15 @@ def grid(
     return item_list(CoverageService(db, caller).grid(block_id))
 
 
-@router.get("/detail", response_model=CoverageDetail, summary="Topics inside one class and subject")
+@router.get("/detail", response_model=CoverageDetail)
 def detail(
     class_id: int,
     subject_id: int,
+    teacher_id: str,  # Add this
     block_id: int | None = None,
     db: Session = Depends(get_session),
     caller: Caller = Depends(require_plan_writer),
 ):
-    return CoverageService(db, caller).detail(class_id, subject_id, block_id)
+    return CoverageService(db, caller).detail(
+        class_id, subject_id, block_id, teacher_id
+    )
