@@ -12,7 +12,9 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import Caller
 from app.core.config import settings
+from app.models.calendar_block import CalendarBlock
 from app.models.syllabus_plan import SyllabusPlan
+from app.models.syllabus_plan_segment import SyllabusPlanSegment
 from app.models.teaching_log import TeachingLog
 from app.services.school_year_service import SchoolYearService
 from app.utils.current_topic import first_open
@@ -47,13 +49,46 @@ class CurrentLessonService:
         if current is None:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No current topic. The plan is fully taught or empty.")
         body = self._plan_body(current, class_id, subject_id)
+        start, end = self._target_window(current.plan_id)
         return {
             "plan_id": current.plan_id,
             "topic_name": current.topic_name,
             "planned_periods": current.planned_periods,
             "version_no": current.version_no,
+            # When the calendar says this topic should run. The lesson planner
+            # fills its completion date from target_end_date rather than
+            # asking the teacher to pick one.
+            "target_start_date": start,
+            "target_end_date": end,
             "plan": body,
         }
+
+    def _target_window(self, plan_id: int):
+        """
+        The topic's calendar window: first segment's block start, last
+        segment's block end.
+
+        The last block, not the first: generate() splits a topic across blocks
+        when one block has no room for all its periods, and the deadline is
+        when the whole topic is due, not when its first part is.
+
+        Returns (None, None) for a plan row with no segments yet —
+        add_admin_topic creates one before it is placed in a block.
+        """
+        segments = (
+            self.db.query(SyllabusPlanSegment)
+            .filter(SyllabusPlanSegment.plan_id == plan_id)
+            .order_by(SyllabusPlanSegment.segment_seq)
+            .all()
+        )
+        if not segments:
+            return None, None
+        first_block = self.db.get(CalendarBlock, segments[0].block_id)
+        last_block = self.db.get(CalendarBlock, segments[-1].block_id)
+        return (
+            first_block.start_date if first_block else None,
+            last_block.end_date if last_block else None,
+        )
 
     def _plan_body(self, plan: SyllabusPlan, class_id: int, subject_id: int) -> dict:
         periods = plan.planned_periods or 1
