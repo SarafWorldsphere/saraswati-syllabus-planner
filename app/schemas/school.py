@@ -78,6 +78,15 @@ class PlanOut(ApiModel):
     created_at: datetime
     updated_at: datetime
     block_name: Optional[str] = None
+    # The window the school's calendar gives this topic, from its segments'
+    # calendar blocks: the first block's start_date and the LAST block's
+    # end_date, so a topic split across two months is due at the end of the
+    # second. Read only — the calendar owns them, not the plan row.
+    #
+    # Optional because a plan row need not have segments yet: add_admin_topic
+    # creates one with none until it is placed in a block.
+    target_start_date: Optional[date] = None
+    target_end_date: Optional[date] = None
     suggested_chapter_id: Optional[int] = None
     suggested_chapter_name: Optional[str] = None
 
@@ -112,6 +121,14 @@ class TeachingLogOut(ApiModel):
     period_no: int
     class_id: int
     subject_id: int
+    # The names behind those two ids. Without them the only labels a client
+    # could build were "Class 32" and "Subject 83" — the school's own primary
+    # keys, shown to a teacher who has no way to read them. Optional because a
+    # syllabus database need not carry class_master or subject_master, and an
+    # activity slot (Games, Yoga) has a name on the timetable but no
+    # subject_master row at all.
+    class_name: Optional[str] = None
+    subject_name: Optional[str] = None
     plan_id: Optional[int]
     topic_name: Optional[str]
     status: Optional[str]
@@ -203,4 +220,8 @@ class CurrentLessonOut(ApiModel):
     topic_name: str
     planned_periods: Optional[int]
     version_no: int
+    # The calendar window for this topic — see PlanOut above. Optional for
+    # the same reason: a plan row need not be placed in a block yet.
+    target_start_date: Optional[date] = None
+    target_end_date: Optional[date] = None
     plan: dict

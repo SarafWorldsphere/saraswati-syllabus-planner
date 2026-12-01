@@ -58,7 +58,68 @@ class TeachingLogService:
             if key not in seen:
                 items.append(slot)
         items.sort(key=lambda item: item["period_no"])
+        self._label(items)
         return {"log_date": log_date, "is_working_day": is_working, "items": items, "total": len(items)}
+
+    def _label(self, items: list[dict]) -> None:
+        """
+        Fill class_name and subject_name on every item, in place.
+
+        These were never sent, so the faculty Syllabus Plan screen built its
+        own labels out of the ids it had — `Class ${class_id}` and
+        `Subject ${subject_id}` — and a teacher saw "Class 32" and
+        "Subject 83". The ids are primary keys in the school's own tables;
+        they mean nothing to anyone reading the screen.
+
+        Done here rather than in _out and _timetable_slots separately: both
+        paths feed this list, and resolving once means two queries for the
+        whole day instead of two per period.
+
+        class_master and subject_master belong to the school, not to this
+        service, so they are read as plain SQL and guarded by _has_table — a
+        syllabus database without them still answers, just without names.
+        """
+        if not items:
+            return
+        from sqlalchemy import text
+
+        class_ids = {i["class_id"] for i in items if i.get("class_id")}
+        subject_ids = {i["subject_id"] for i in items if i.get("subject_id")}
+
+        class_names: dict[int, str] = {}
+        if class_ids and self.plans._has_table("class_master"):
+            class_names = {
+                row[0]: row[1]
+                for row in self.db.execute(
+                    text("SELECT class_id, class_name FROM class_master "
+                         "WHERE class_id = ANY(:ids)"),
+                    {"ids": list(class_ids)},
+                ).fetchall()
+                if row[1]
+            }
+
+        subject_names: dict[int, str] = {}
+        if subject_ids and self.plans._has_table("subject_master"):
+            subject_names = {
+                row[0]: row[1]
+                for row in self.db.execute(
+                    text("SELECT subject_id, subject_name FROM subject_master "
+                         "WHERE subject_id = ANY(:ids)"),
+                    {"ids": list(subject_ids)},
+                ).fetchall()
+                if row[1]
+            }
+
+        for item in items:
+            item["class_name"] = class_names.get(item.get("class_id"))
+            # A timetable slot carries the subject's name on the row itself,
+            # and _timetable_slots keeps it — that is the one case where
+            # subject_id could not be resolved (it falls back to 0) but the
+            # name is still known.
+            item["subject_name"] = (
+                subject_names.get(item.get("subject_id"))
+                or item.get("subject_name")
+            )
 
     def save_day(self, body: TeachingDay) -> dict:
         if not body.entries:
@@ -166,6 +227,12 @@ class TeachingLogService:
                     "period_no": period_no,
                     "class_id": class_id,
                     "subject_id": self._subject_id(class_id, subject_name),
+                    # Kept, not discarded. The timetable row already names the
+                    # subject, and _subject_id returns 0 when subject_master
+                    # has no matching row — so this is the only label that
+                    # survives for an activity slot like Games or Yoga, which
+                    # live on the timetable and never in subject_master.
+                    "subject_name": subject_name,
                     "plan_id": None,
                     "topic_name": None,
                     "status": None,

@@ -360,16 +360,27 @@ class SyllabusPlanService:
         }
 
     def _out(self, row: SyllabusPlan) -> dict:
-        segment = (
+        # All segments, not just the first. A topic with more periods than one
+        # block has room for is split across blocks by generate(), so the date
+        # it is due is the END of its LAST block — the first block's end date
+        # would be the deadline for only the first part of it.
+        segments = (
             self.db.query(SyllabusPlanSegment)
             .filter(SyllabusPlanSegment.plan_id == row.plan_id)
             .order_by(SyllabusPlanSegment.segment_seq)
-            .first()
+            .all()
         )
         block_name = None
-        if segment:
-            block = self.db.get(CalendarBlock, segment.block_id)
-            block_name = block.block_name if block else None
+        target_start_date = None
+        target_end_date = None
+        if segments:
+            first_block = self.db.get(CalendarBlock, segments[0].block_id)
+            # Same row for a single-segment topic, which is the common case —
+            # self.db.get is identity-mapped, so this is not a second query.
+            last_block = self.db.get(CalendarBlock, segments[-1].block_id)
+            block_name = first_block.block_name if first_block else None
+            target_start_date = first_block.start_date if first_block else None
+            target_end_date = last_block.end_date if last_block else None
         return {
             "plan_id": row.plan_id,
             "class_id": row.class_id,
@@ -387,6 +398,13 @@ class SyllabusPlanService:
             "created_at": row.created_at,
             "updated_at": row.updated_at,
             "block_name": block_name,
+            # When the school's calendar says this topic should run. Read
+            # only — they come from the calendar block, not from the plan
+            # row, so nothing writes them here. The lesson planner uses
+            # target_end_date as the expected completion date instead of
+            # asking the teacher to type one.
+            "target_start_date": target_start_date,
+            "target_end_date": target_end_date,
             "suggested_chapter_id": None,
             "suggested_chapter_name": None,
         }
