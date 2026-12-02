@@ -1,5 +1,6 @@
 import re
 import unittest
+from datetime import datetime, timezone
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -16,6 +17,7 @@ from app.api.v1.endpoints.auth import (
 )
 from app.core import security
 from app.services.headmaster_identity import (
+    IDENTITY_PRIVILEGE_CHECK,
     find_active_headmaster,
     identity_database_is_safe,
 )
@@ -33,11 +35,11 @@ class SafetyResult:
 
 
 class SafetySession:
-    def __init__(self, superuser=False, bypass=False, policies=True, read_only=True):
+    def __init__(self, superuser=False, bypass=False, policies=True, privileges=True):
         self.values = [
             SimpleNamespace(rolsuper=superuser, rolbypassrls=bypass),
             policies,
-            read_only,
+            privileges,
         ]
 
     def execute(self, _statement):
@@ -103,6 +105,17 @@ class HeadmasterSsoTests(unittest.TestCase):
         )
         self.assertEqual(user_id, "101")
 
+    def test_ambiguous_active_headmaster_matches_are_rejected(self):
+        with self.engine.begin() as conn:
+            conn.execute(text("""
+                INSERT INTO users_masters VALUES
+                (106, 'tenant-a', 1, 'hm@example.test', '9876543215', 1, 'Active')
+            """))
+
+        self.assertIsNone(
+            find_active_headmaster(self.db, "tenant-a", "hm@example.test", None)
+        )
+
     def test_wrong_role_wrong_tenant_and_inactive_accounts_are_refused(self):
         cases = (
             ("tenant-a", "admin@example.test"),
@@ -133,12 +146,19 @@ class HeadmasterSsoTests(unittest.TestCase):
         with self.assertRaises(ValidationError):
             HeadmasterSsoRequest()
 
-    def test_identity_database_requires_rls_non_bypass_and_read_only_grants(self):
+    def test_identity_database_requires_rls_non_bypass_and_safe_privileges(self):
         self.assertTrue(identity_database_is_safe(SafetySession()))
         self.assertFalse(identity_database_is_safe(SafetySession(superuser=True)))
         self.assertFalse(identity_database_is_safe(SafetySession(bypass=True)))
         self.assertFalse(identity_database_is_safe(SafetySession(policies=False)))
-        self.assertFalse(identity_database_is_safe(SafetySession(read_only=False)))
+        self.assertFalse(identity_database_is_safe(SafetySession(privileges=False)))
+
+    def test_tenant_kit_write_grants_are_not_part_of_the_safety_gate(self):
+        for privilege in ("INSERT", "UPDATE", "DELETE"):
+            self.assertNotIn(f"'{privilege}'", IDENTITY_PRIVILEGE_CHECK.text)
+        self.assertIn("'SELECT'", IDENTITY_PRIVILEGE_CHECK.text)
+        self.assertIn("'TRUNCATE'", IDENTITY_PRIVILEGE_CHECK.text)
+        self.assertIn("'TRIGGER'", IDENTITY_PRIVILEGE_CHECK.text)
 
     def test_service_credential_is_required_and_compared(self):
         self.assertTrue(validate_service_secret("shared", "shared"))
@@ -196,6 +216,52 @@ class HeadmasterSsoTests(unittest.TestCase):
         self.assertEqual(claims["role"], "Headmaster")
         self.assertTrue(claims["jti"])
         self.assertEqual(claims["exp"] - claims["iat"], 120)
+
+    def test_decode_token_accepts_sso_and_ordinary_planner_tokens(self):
+        with patch.object(security.settings, "SECRET_KEY", "unit-test-key"), \
+             patch.object(security.settings, "HEADMASTER_SSO_ISSUER", "planner-test"), \
+             patch.object(security.settings, "HEADMASTER_SSO_AUDIENCE", "headmaster-test"), \
+             patch.object(security.settings, "ALGORITHM", "HS256"):
+            sso_token = security.create_headmaster_sso_token("101", "tenant-a")
+            sso_claims = security.decode_token(sso_token)
+            self.assertEqual(sso_claims["sub"], "101")
+            self.assertEqual(sso_claims["aud"], "headmaster-test")
+            self.assertEqual(sso_claims["iss"], "planner-test")
+
+            ordinary_token = security.create_access_token(
+                "Faculty", "teacher-1", "tenant-a"
+            )
+            ordinary_claims = security.decode_token(ordinary_token)
+            self.assertEqual(ordinary_claims["sub"], "teacher-1")
+            self.assertEqual(ordinary_claims["role"], "Faculty")
+            self.assertNotIn("aud", ordinary_claims)
+
+    def test_decode_token_rejects_bad_signature_expiry_algorithm_and_audience(self):
+        with patch.object(security.settings, "SECRET_KEY", "unit-test-key"), \
+             patch.object(security.settings, "HEADMASTER_SSO_ISSUER", "planner-test"), \
+             patch.object(security.settings, "HEADMASTER_SSO_AUDIENCE", "headmaster-test"), \
+             patch.object(security.settings, "ALGORITHM", "HS256"):
+            now = int(datetime.now(timezone.utc).timestamp())
+            valid_payload = {
+                "sub": "101",
+                "role": "Headmaster",
+                "tenant_id": "tenant-a",
+                "iss": "planner-test",
+                "aud": "headmaster-test",
+                "iat": now,
+                "exp": now + 60,
+            }
+            invalid_tokens = (
+                jwt.encode(valid_payload, "wrong-key", algorithm="HS256"),
+                jwt.encode({**valid_payload, "exp": now - 1}, "unit-test-key", algorithm="HS256"),
+                jwt.encode(valid_payload, "unit-test-key", algorithm="HS384"),
+                jwt.encode({**valid_payload, "aud": "wrong-audience"}, "unit-test-key", algorithm="HS256"),
+                jwt.encode({**valid_payload, "iss": "wrong-issuer"}, "unit-test-key", algorithm="HS256"),
+            )
+
+            for token in invalid_tokens:
+                with self.subTest(token=token):
+                    self.assertIsNone(security.decode_token(token))
 
 
 if __name__ == "__main__":

@@ -62,14 +62,8 @@ IDENTITY_PRIVILEGE_CHECK = text(
     SELECT
       has_table_privilege(current_user, 'public.users_masters', 'SELECT')
       AND has_table_privilege(current_user, 'public.roles', 'SELECT')
-      AND NOT has_table_privilege(current_user, 'public.users_masters', 'INSERT')
-      AND NOT has_table_privilege(current_user, 'public.users_masters', 'UPDATE')
-      AND NOT has_table_privilege(current_user, 'public.users_masters', 'DELETE')
       AND NOT has_table_privilege(current_user, 'public.users_masters', 'TRUNCATE')
       AND NOT has_table_privilege(current_user, 'public.users_masters', 'TRIGGER')
-      AND NOT has_table_privilege(current_user, 'public.roles', 'INSERT')
-      AND NOT has_table_privilege(current_user, 'public.roles', 'UPDATE')
-      AND NOT has_table_privilege(current_user, 'public.roles', 'DELETE')
       AND NOT has_table_privilege(current_user, 'public.roles', 'TRUNCATE')
       AND NOT has_table_privilege(current_user, 'public.roles', 'TRIGGER')
     """

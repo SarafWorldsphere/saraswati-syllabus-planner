@@ -58,6 +58,21 @@ def create_headmaster_sso_token(user_id: str, tenant_id: str) -> str:
 
 def decode_token(token: str) -> Optional[dict]:
     try:
-        return jwt.decode(token, settings.SECRET_KEY, algorithms=[settings.ALGORITHM])
+        claims = jwt.decode(
+            token,
+            settings.SECRET_KEY,
+            algorithms=[settings.ALGORITHM],
+            options={"verify_aud": False},
+        )
+        if "aud" not in claims:
+            return claims
+
+        return jwt.decode(
+            token,
+            settings.SECRET_KEY,
+            algorithms=[settings.ALGORITHM],
+            audience=settings.HEADMASTER_SSO_AUDIENCE,
+            issuer=settings.HEADMASTER_SSO_ISSUER,
+        )
     except JWTError:
         return None
