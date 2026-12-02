@@ -6,6 +6,7 @@ from app.api.v1.endpoints import (
     academic_year,
     alerts,
     assessments,
+    auth,
     boards,
     calendars,
     coverage,
@@ -26,3 +27,4 @@ api_router.include_router(teaching_log.router)
 api_router.include_router(coverage.router)
 api_router.include_router(alerts.router)
 api_router.include_router(lesson_plans.router)
+api_router.include_router(auth.router)
