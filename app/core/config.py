@@ -2,6 +2,7 @@
 
 from typing import List
 
+from pydantic import Field
 from pydantic_settings import BaseSettings
 
 
@@ -11,6 +12,10 @@ class Settings(BaseSettings):
     SECRET_KEY: str = "dev-syllabus-planner-secret"
     ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 1440
+    HEADMASTER_SSO_SERVICE_SECRET: str = ""
+    HEADMASTER_SSO_ISSUER: str = "saraswati-syllabus-planner"
+    HEADMASTER_SSO_AUDIENCE: str = "sgs-headmaster"
+    HEADMASTER_SSO_TOKEN_TTL_SECONDS: int = Field(default=120, ge=1, le=120)
 
     APP_ENV: str = "development"
     APP_HOST: str = "0.0.0.0"

@@ -1,6 +1,7 @@
 """Bearer tokens. The role on the token is decided at login; this module only reads it."""
 
 from datetime import datetime, timedelta, timezone
+import secrets
 from typing import Optional
 
 from jose import JWTError, jwt
@@ -36,6 +37,23 @@ def create_access_token(role: str, user_id: str, tenant_id: str) -> str:
         "exp": expire,
     }
     return jwt.encode(payload, settings.SECRET_KEY, algorithm=settings.ALGORITHM)
+
+
+def create_headmaster_sso_token(user_id: str, tenant_id: str) -> str:
+    now = datetime.now(timezone.utc)
+    issued_at = int(now.timestamp())
+    expires_at = issued_at + settings.HEADMASTER_SSO_TOKEN_TTL_SECONDS
+    payload = {
+        "sub": str(user_id),
+        "role": "Headmaster",
+        "tenant_id": str(tenant_id),
+        "iss": settings.HEADMASTER_SSO_ISSUER,
+        "aud": settings.HEADMASTER_SSO_AUDIENCE,
+        "iat": issued_at,
+        "exp": expires_at,
+        "jti": secrets.token_urlsafe(18),
+    }
+    return jwt.encode(payload, settings.SECRET_KEY, algorithm="HS256")
 
 
 def decode_token(token: str) -> Optional[dict]:
