@@ -188,6 +188,83 @@ class CoverageDetail(CoverageRow):
     topics: list[CoverageTopic]
 
 
+# ── Subject-wise and chapter-wise completion, as of a date ───────────────────
+#
+# The coverage grid above answers "which teacher is behind". This answers
+# "where has this class actually reached", chapter by chapter, on a date the
+# caller chooses. Both read the same tables and use the same definitions of
+# covered and of status — see CoverageService.
+
+
+class CompletionChapter(ApiModel):
+    plan_id: int
+    plan_seq: int
+    topic_name: str
+    # Null on most rows: the school's chapter master is only partly matched to
+    # the board's topics. The topic name is the reliable label, not this.
+    chapter_id: Optional[int] = None
+
+    planned_periods: Optional[int] = None
+    taught_periods: int = 0
+    partly_periods: int = 0
+    not_taken_periods: int = 0
+
+    # From the topic's segments: the last calendar block's end_date.
+    target_end_date: Optional[date] = None
+
+    is_complete: bool = False
+    # Past its target date and still not fully taught, as at as_of_date.
+    is_overdue: bool = False
+
+    # Sub-topics the teacher ticked in Daily Marking, for THIS chapter.
+    # Only lesson plans saved with a syllabus plan_id can be counted here;
+    # see `subtopics_unlinked` on the subject for the ones that cannot.
+    subtopics_total: int = 0
+    subtopics_done: int = 0
+    subtopic_percent: Optional[int] = None
+
+    # Marked fully taught, yet the sub-topic list is not finished. Not an
+    # accusation — a plan can be covered without every bullet ticked — but it
+    # is the pair a headmaster asked to be able to see.
+    audit_flag: bool = False
+
+
+class CompletionSubject(ApiModel):
+    subject_id: int
+    subject_name: Optional[str] = None
+
+    planned_chapters: int = 0
+    completed_chapters: int = 0
+
+    planned_periods: int = 0
+    taught_periods: int = 0
+    partly_periods: int = 0
+    not_taken_periods: int = 0
+
+    # Chapters completed over chapters planned, and the shared 90/70 banding.
+    percent: int = 0
+    status: str = "critical"
+
+    # Every sub-topic for this class and subject, linked to a chapter or not.
+    subtopics_total: int = 0
+    subtopics_done: int = 0
+    subtopic_percent: Optional[int] = None
+    # Sub-topics belonging to lesson plans saved without a syllabus plan_id.
+    # They count towards the subject but cannot be shown against a chapter, so
+    # the screen can say so rather than appearing to lose them.
+    subtopics_unlinked: int = 0
+
+    chapters: list[CompletionChapter] = Field(default_factory=list)
+
+
+class CompletionReport(ApiModel):
+    as_of_date: date
+    class_id: int
+    class_name: Optional[str] = None
+    section: Optional[str] = None
+    subjects: list[CompletionSubject] = Field(default_factory=list)
+
+
 class CoveredTopic(ApiModel):
     plan_id: int
     topic_name: str
