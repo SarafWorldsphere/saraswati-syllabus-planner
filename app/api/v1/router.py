@@ -11,6 +11,7 @@ from app.api.v1.endpoints import (
     calendars,
     coverage,
     lesson_plans,
+    marking_corrections,
     syllabus_items,
     syllabus_plan,
     teaching_log,
@@ -26,5 +27,6 @@ api_router.include_router(syllabus_plan.router)
 api_router.include_router(teaching_log.router)
 api_router.include_router(coverage.router)
 api_router.include_router(alerts.router)
+api_router.include_router(marking_corrections.router)
 api_router.include_router(lesson_plans.router)
 api_router.include_router(auth.router)

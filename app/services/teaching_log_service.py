@@ -15,6 +15,7 @@ from app.models.school_holiday import SchoolHoliday
 from app.models.syllabus_plan import SyllabusPlan
 from app.models.teaching_log import TeachingLog
 from app.schemas.school import TeachingDay, TeachingEntry
+from app.services.marking_correction_service import MarkingCorrectionService
 from app.services.school_year_service import SchoolYearService
 from app.services.syllabus_plan_service import SyllabusPlanService
 
@@ -27,6 +28,7 @@ class TeachingLogService:
         self.caller = caller
         self.years = SchoolYearService(db, caller)
         self.plans = SyllabusPlanService(db, caller)
+        self.corrections = MarkingCorrectionService(db, caller)
 
     def today(self, log_date: date) -> dict:
         year = self.years.active()
@@ -60,6 +62,7 @@ class TeachingLogService:
         items.sort(key=lambda item: item["period_no"])
         self._label(items)
         self._period_labels(items, year.academic_year)
+        self.corrections.slot_states(log_date, items)
         return {"log_date": log_date, "is_working_day": is_working, "items": items, "total": len(items)}
 
     def _label(self, items: list[dict]) -> None:
@@ -168,6 +171,8 @@ class TeachingLogService:
             )
             .first()
         )
+        # A period saved on an earlier day needs the headmaster's approval to change.
+        self.corrections.check_can_save(existing, entry.class_id, log_date, entry.period_no)
         if existing:
             existing.subject_id = entry.subject_id
             existing.plan_id = entry.plan_id

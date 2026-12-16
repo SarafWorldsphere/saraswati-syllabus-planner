@@ -99,7 +99,7 @@ class SyllabusPlanService:
         from sqlalchemy import func
 
         from app.models.teaching_log import TeachingLog
-        from app.utils.current_topic import is_fully_taught
+        from app.utils.current_topic import checklist_counts, is_fully_taught
 
         rows = self.list_plans(class_id, subject_id, None)
         plan_ids = [row["plan_id"] for row in rows]
@@ -115,12 +115,18 @@ class SyllabusPlanService:
                 .all()
             ):
                 counts[(plan_id, mark)] = n
+        # Checklist 100% ticked = done; periods only when a chapter has no
+        # checklist yet (see app/utils/current_topic.py).
+        checklist = checklist_counts(self.db, self.caller.tenant_id, plan_ids)
         for row in rows:
             taught = counts.get((row["plan_id"], "taught"), 0)
             partly = counts.get((row["plan_id"], "partly"), 0)
+            sub_total, sub_done = checklist.get(row["plan_id"], (0, 0))
             row["taught_periods"] = taught
             row["partly_periods"] = partly
-            if taught and is_fully_taught(row["planned_periods"], taught):
+            if (taught or partly or sub_done) and is_fully_taught(
+                row["planned_periods"], taught, sub_total, sub_done
+            ):
                 row["progress"] = "done"
             elif taught or partly:
                 row["progress"] = "in_progress"
