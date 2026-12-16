@@ -89,6 +89,11 @@ class PlanOut(ApiModel):
     target_end_date: Optional[date] = None
     suggested_chapter_id: Optional[int] = None
     suggested_chapter_name: Optional[str] = None
+    # Filled by /syllabus-plan/mine only: how far the class has got with this
+    # topic, so the faculty screens can show done / in progress / not started.
+    taught_periods: Optional[int] = None
+    partly_periods: Optional[int] = None
+    progress: Optional[str] = None  # done | in_progress | not_started
 
 
 class AuditOut(ApiModel):
@@ -134,6 +139,9 @@ class TeachingLogOut(ApiModel):
     status: Optional[str]
     remarks: Optional[str] = None
     teacher_id: Optional[str] = None
+    # period_no counts breaks (P11 is the 7th teaching period at SSS), so the
+    # screen shows the school's own label from period_master instead.
+    period_label: Optional[str] = None
 
 
 class TodayOut(ApiModel):
@@ -301,4 +309,7 @@ class CurrentLessonOut(ApiModel):
     # the same reason: a plan row need not be placed in a block yet.
     target_start_date: Optional[date] = None
     target_end_date: Optional[date] = None
+    # Periods already marked taught or partly against this topic. When it has
+    # reached planned_periods, the next period is an extra one.
+    periods_used: int = 0
     plan: dict

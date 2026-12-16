@@ -88,6 +88,46 @@ class SyllabusPlanService:
             rows = [row for row in rows if row.plan_id in plan_ids]
         return [self._out(row) for row in rows]
 
+    def list_plans_with_progress(self, class_id: int | None, subject_id: int | None) -> list[dict]:
+        """
+        list_plans plus each topic's taught and partly period counts.
+
+        progress uses the same rule as the current topic: a topic is done once
+        its taught periods reach planned_periods (is_fully_taught). Partly marks
+        do not finish a topic, but they do mean it has been started.
+        """
+        from sqlalchemy import func
+
+        from app.models.teaching_log import TeachingLog
+        from app.utils.current_topic import is_fully_taught
+
+        rows = self.list_plans(class_id, subject_id, None)
+        plan_ids = [row["plan_id"] for row in rows]
+        counts: dict[tuple[int, str], int] = {}
+        if plan_ids:
+            for plan_id, mark, n in (
+                self.db.query(TeachingLog.plan_id, TeachingLog.status, func.count())
+                .filter(
+                    TeachingLog.plan_id.in_(plan_ids),
+                    TeachingLog.status.in_(("taught", "partly")),
+                )
+                .group_by(TeachingLog.plan_id, TeachingLog.status)
+                .all()
+            ):
+                counts[(plan_id, mark)] = n
+        for row in rows:
+            taught = counts.get((row["plan_id"], "taught"), 0)
+            partly = counts.get((row["plan_id"], "partly"), 0)
+            row["taught_periods"] = taught
+            row["partly_periods"] = partly
+            if taught and is_fully_taught(row["planned_periods"], taught):
+                row["progress"] = "done"
+            elif taught or partly:
+                row["progress"] = "in_progress"
+            else:
+                row["progress"] = "not_started"
+        return rows
+
     def unmatched(self, class_id: int | None, subject_id: int | None) -> list[dict]:
         rows = [
             row

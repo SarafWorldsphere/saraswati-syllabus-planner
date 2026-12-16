@@ -43,8 +43,8 @@ def mine(
     db: Session = Depends(get_session),
     caller: Caller = Depends(get_caller),
 ):
-    """The teacher's view of the plan. Any known role may read. Nobody writes from this route."""
-    return item_list(SyllabusPlanService(db, caller).list_plans(class_id, subject_id, None))
+    """The teacher's view of the plan, with each topic's progress. Any known role may read. Nobody writes from this route."""
+    return item_list(SyllabusPlanService(db, caller).list_plans_with_progress(class_id, subject_id))
 
 
 @router.get("/unmatched", response_model=ItemList[PlanOut], summary="Topics with no chapter match")

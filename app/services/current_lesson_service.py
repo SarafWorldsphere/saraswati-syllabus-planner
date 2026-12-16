@@ -50,6 +50,16 @@ class CurrentLessonService:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No current topic. The plan is fully taught or empty.")
         body = self._plan_body(current, class_id, subject_id)
         start, end = self._target_window(current.plan_id)
+        # Taught and partly both use up a period of the topic. Once these reach
+        # planned_periods, Daily Marking asks what the extra period was spent on.
+        periods_used = (
+            self.db.query(TeachingLog)
+            .filter(
+                TeachingLog.plan_id == current.plan_id,
+                TeachingLog.status.in_(("taught", "partly")),
+            )
+            .count()
+        )
         return {
             "plan_id": current.plan_id,
             "topic_name": current.topic_name,
@@ -60,6 +70,7 @@ class CurrentLessonService:
             # asking the teacher to pick one.
             "target_start_date": start,
             "target_end_date": end,
+            "periods_used": periods_used,
             "plan": body,
         }
 
