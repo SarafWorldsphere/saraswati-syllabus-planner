@@ -59,6 +59,7 @@ class TeachingLogService:
                 items.append(slot)
         items.sort(key=lambda item: item["period_no"])
         self._label(items)
+        self._period_labels(items, year.academic_year)
         return {"log_date": log_date, "is_working_day": is_working, "items": items, "total": len(items)}
 
     def _label(self, items: list[dict]) -> None:
@@ -150,6 +151,13 @@ class TeachingLogService:
             plan = self.db.get(SyllabusPlan, entry.plan_id)
             if plan is None or plan.tenant_id != self.caller.tenant_id:
                 raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Plan not found for this period")
+            # The topic must belong to this period's class and subject, or
+            # coverage would be credited to another class.
+            if plan.class_id != entry.class_id or plan.subject_id != entry.subject_id:
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    detail="That topic is not in this period's class and subject",
+                )
         existing = (
             self.db.query(TeachingLog)
             .filter(
@@ -200,6 +208,38 @@ class TeachingLogService:
             "remarks": row.remarks,
             "teacher_id": row.teacher_id,
         }
+
+    def _period_labels(self, items: list[dict], academic_year: str) -> None:
+        """
+        Fill period_label on every item, in place.
+
+        period_no counts assembly and breaks, so at SSS the 7th teaching period
+        is period_no 11 and the screen used to show "P11". period_master holds
+        the school's own name for each slot. A school can have a full-day and a
+        half-day schedule, and a row per year; the active year's full-day row
+        wins, then any other row, so an older or half-day table still names
+        the slot rather than leaving it blank.
+        """
+        if not items or not self.plans._has_table("period_master"):
+            return
+        from sqlalchemy import text
+
+        period_nos = {i["period_no"] for i in items if i.get("period_no") is not None}
+        if not period_nos:
+            return
+        rows = self.db.execute(
+            text(
+                "SELECT period_no, period_label FROM period_master "
+                "WHERE period_no = ANY(:nos) AND period_label IS NOT NULL "
+                "ORDER BY (academic_year = :year) DESC, (schedule_type = 'full') DESC"
+            ),
+            {"nos": list(period_nos), "year": academic_year},
+        ).fetchall()
+        labels: dict[int, str] = {}
+        for period_no, label in rows:
+            labels.setdefault(period_no, label)
+        for item in items:
+            item["period_label"] = labels.get(item.get("period_no"))
 
     def _timetable_slots(self, log_date: date) -> list[dict]:
         # Timetable is the school's existing table. A fresh syllabus database does not have it.
