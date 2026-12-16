@@ -17,7 +17,7 @@ from app.models.syllabus_plan import SyllabusPlan
 from app.models.syllabus_plan_segment import SyllabusPlanSegment
 from app.models.teaching_log import TeachingLog
 from app.services.school_year_service import SchoolYearService
-from app.utils.current_topic import first_open
+from app.utils.current_topic import checklist_counts, first_open
 
 
 class CurrentLessonService:
@@ -45,7 +45,10 @@ class CurrentLessonService:
             .count()
             for plan in plans
         }
-        current = first_open(plans, taught)
+        checklist = checklist_counts(
+            self.db, self.caller.tenant_id, [plan.plan_id for plan in plans]
+        )
+        current = first_open(plans, taught, checklist)
         if current is None:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No current topic. The plan is fully taught or empty.")
         body = self._plan_body(current, class_id, subject_id)
@@ -63,6 +66,9 @@ class CurrentLessonService:
         return {
             "plan_id": current.plan_id,
             "topic_name": current.topic_name,
+            "chapter_id": current.chapter_id,
+            "class_id": class_id,
+            "subject_id": subject_id,
             "planned_periods": current.planned_periods,
             "version_no": current.version_no,
             # When the calendar says this topic should run. The lesson planner

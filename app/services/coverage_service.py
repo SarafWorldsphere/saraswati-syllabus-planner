@@ -18,7 +18,7 @@ from app.models.syllabus_plan_segment import SyllabusPlanSegment
 from app.models.teaching_log import TeachingLog
 from app.services.school_year_service import SchoolYearService
 from app.utils.coverage import coverage_status, percent_of
-from app.utils.current_topic import is_fully_taught
+from app.utils.current_topic import checklist_counts, is_fully_taught
 
 
 class CoverageService:
@@ -232,11 +232,13 @@ class CoverageService:
         subjects: dict[int, dict] = {}
 
         for row in rows:
-            complete = is_fully_taught(
-                row["planned_periods"], row["taught_periods"]
-            )
             sub_total = row["subtopics_total"]
             sub_done = row["subtopics_done"]
+            # Checklist 100% ticked = done; periods only when no checklist.
+            complete = is_fully_taught(
+                row["planned_periods"], row["taught_periods"],
+                sub_total or 0, sub_done or 0,
+            )
             sub_percent = (
                 round(100 * sub_done / sub_total) if sub_total else None
             )
@@ -513,6 +515,9 @@ class CoverageService:
         })
 
         topics = []
+        checklist = checklist_counts(
+            self.db, self.caller.tenant_id, [p.plan_id for p in plans]
+        )
 
         for plan in plans:
 
@@ -544,7 +549,10 @@ class CoverageService:
                 "periods_used": used,
                 "status": (
                     "covered"
-                    if is_fully_taught(plan.planned_periods, used)
+                    if is_fully_taught(
+                        plan.planned_periods, used,
+                        *checklist.get(plan.plan_id, (0, 0)),
+                    )
                     else "open"
                 ),
                 "last_taught_on": last,
@@ -713,6 +721,9 @@ class CoverageService:
         admin_approved = 0
 
         today = date.today()
+        checklist = checklist_counts(
+            self.db, self.caller.tenant_id, [p.plan_id for p in active]
+        )
 
         for plan in active:
 
@@ -723,7 +734,8 @@ class CoverageService:
 
             done = is_fully_taught(
                 plan.planned_periods,
-                taught
+                taught,
+                *checklist.get(plan.plan_id, (0, 0)),
             )
 
             if done:
@@ -804,3 +816,130 @@ class CoverageService:
         return bool(
             block and block.end_date < today
         )
+
+    def daily_log(
+        self,
+        class_id: int,
+        subject_id: int,
+        plan_id: int | None = None,
+        teacher_id: str | None = None,
+        limit: int = 300,
+    ) -> dict:
+        """
+        What the teacher actually submitted in Daily Marking, period by period.
+
+        The coverage grid and the completion report only show totals. This is
+        the record behind them: each period marked, its status, and which
+        sub-topics were ticked in that period. Newest first. Read-only.
+        """
+        year = self.years.active()
+        q = self.db.query(TeachingLog).filter(
+            TeachingLog.tenant_id == self.caller.tenant_id,
+            TeachingLog.school_year_id == year.school_year_id,
+            TeachingLog.class_id == class_id,
+            TeachingLog.subject_id == subject_id,
+        )
+        if plan_id is not None:
+            q = q.filter(TeachingLog.plan_id == plan_id)
+        if teacher_id:
+            q = q.filter(TeachingLog.teacher_id == str(teacher_id))
+        logs = q.order_by(TeachingLog.log_date.desc(), TeachingLog.period_no.desc()).limit(limit).all()
+        subtopics = self._item_states(class_id, plan_id, "subtopic") if plan_id is not None else []
+        extras = self._item_states(class_id, plan_id, "extra") if plan_id is not None else []
+        if not logs:
+            return {"entries": [], "subtopics": subtopics, "extras": extras}
+
+        topics = {
+            pid: name
+            for pid, name in self.db.query(SyllabusPlan.plan_id, SyllabusPlan.topic_name)
+            .filter(SyllabusPlan.plan_id.in_({l.plan_id for l in logs if l.plan_id}))
+            .all()
+        }
+
+        # Sub-topics ticked, keyed by the period they were ticked in. The
+        # faculty tables may be absent on a planner-only database; then the
+        # log is shown without ticks rather than failing.
+        ticks: dict[tuple, list[str]] = {}
+        extra_ticks: dict[tuple, list[str]] = {}
+        oldest = min(l.log_date for l in logs)
+        try:
+            with self.db.begin_nested():
+                rows = self.db.execute(
+                    text("""
+                        SELECT d.log_date, d.period_no, d.teacher_id, i.item_type, i.item_text
+                          FROM public.daily_marking_item_logs d
+                          JOIN public.lesson_plan_items i
+                            ON i.tenant_id = d.tenant_id AND i.item_id = d.item_id
+                         WHERE d.tenant_id = CAST(:tenant_id AS uuid)
+                           AND d.class_id = :class_id
+                           AND d.subject_id = :subject_id
+                           AND d.is_completed
+                           AND d.log_date >= :oldest
+                         ORDER BY i.item_seq
+                    """),
+                    {"tenant_id": str(self.caller.tenant_id), "class_id": class_id,
+                     "subject_id": subject_id, "oldest": oldest},
+                ).all()
+            for log_date, period_no, tid, item_type, item_text in rows:
+                target = extra_ticks if item_type == "extra" else ticks
+                target.setdefault((log_date, period_no, str(tid)), []).append(item_text)
+        except Exception:
+            ticks, extra_ticks = {}, {}
+
+        teachers: dict = {}
+        ids = list({l.teacher_id for l in logs})
+        try:
+            with self.db.begin_nested():
+                teachers = {
+                    str(a): b for a, b in self.db.execute(
+                        text("SELECT teacher_id::text, full_name FROM teacher_master WHERE teacher_id::text = ANY(:ids)"),
+                        {"ids": ids},
+                    ).all()
+                }
+        except Exception:
+            teachers = {}
+
+        entries = [
+            {
+                "log_id": l.log_id,
+                "log_date": l.log_date,
+                "period_no": l.period_no,
+                "status": l.status,
+                "remarks": l.remarks,
+                "plan_id": l.plan_id,
+                "topic_name": topics.get(l.plan_id),
+                "teacher_id": l.teacher_id,
+                "teacher_name": teachers.get(str(l.teacher_id)),
+                "ticked": ticks.get((l.log_date, l.period_no, str(l.teacher_id)), []),
+                "extras_ticked": extra_ticks.get((l.log_date, l.period_no, str(l.teacher_id)), []),
+            }
+            for l in logs
+        ]
+        return {"entries": entries, "subtopics": subtopics, "extras": extras}
+
+    def _item_states(self, class_id: int, plan_id: int, item_type: str) -> list[dict]:
+        """Every sub-topic (or extra period) of a chapter's lesson plan, and when it was first ticked (None = pending)."""
+        try:
+            with self.db.begin_nested():
+                rows = self.db.execute(
+                    text("""
+                        SELECT i.item_text, MIN(d.log_date) AS done_on
+                          FROM public.lesson_plan_items i
+                          LEFT JOIN public.daily_marking_item_logs d
+                                 ON d.tenant_id = i.tenant_id
+                                AND d.item_id   = i.item_id
+                                AND d.is_completed
+                         WHERE i.tenant_id = CAST(:tenant_id AS uuid)
+                           AND i.plan_id = :plan_id
+                           AND i.class_id = :class_id
+                           AND i.item_type = :item_type
+                         GROUP BY i.item_id, i.item_text, i.item_seq
+                         ORDER BY i.item_seq
+                    """),
+                    {"tenant_id": str(self.caller.tenant_id), "plan_id": plan_id, "class_id": class_id,
+                     "item_type": item_type},
+                ).all()
+        except Exception:
+            return []
+        return [{"item_text": t, "done_on": d} for t, d in rows]
+

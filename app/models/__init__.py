@@ -8,6 +8,7 @@ from app.models.board_grade import BoardGrade
 from app.models.board_subject import BoardSubject
 from app.models.calendar import Calendar
 from app.models.calendar_block import CalendarBlock
+from app.models.marking_correction import MarkingCorrection
 from app.models.marking_review import MarkingReview
 from app.models.school_holiday import SchoolHoliday
 from app.models.school_year import SchoolYear
@@ -27,6 +28,7 @@ __all__ = [
     "BoardSubject",
     "Calendar",
     "CalendarBlock",
+    "MarkingCorrection",
     "MarkingReview",
     "SchoolHoliday",
     "SchoolYear",

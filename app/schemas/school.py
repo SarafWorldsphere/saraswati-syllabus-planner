@@ -142,6 +142,12 @@ class TeachingLogOut(ApiModel):
     # period_no counts breaks (P11 is the 7th teaching period at SSS), so the
     # screen shows the school's own label from period_master instead.
     period_label: Optional[str] = None
+    # Daily Marking lock. A period saved on an earlier day is locked until
+    # the headmaster approves a correction; unlocked_until is that window.
+    locked: bool = False
+    correction_id: Optional[int] = None
+    correction_status: Optional[str] = None
+    unlocked_until: Optional[datetime] = None
 
 
 class TodayOut(ApiModel):
@@ -202,6 +208,36 @@ class CoverageDetail(CoverageRow):
 # "where has this class actually reached", chapter by chapter, on a date the
 # caller chooses. Both read the same tables and use the same definitions of
 # covered and of status — see CoverageService.
+
+
+class DailyLogEntry(ApiModel):
+    """One period as the teacher marked it in Daily Marking."""
+    log_id: int
+    log_date: date
+    period_no: int
+    status: str
+    remarks: Optional[str] = None
+    plan_id: Optional[int] = None
+    topic_name: Optional[str] = None
+    teacher_id: str
+    teacher_name: Optional[str] = None
+    # Sub-topics ticked in this period, and extra periods (workbook, review…)
+    # ticked in it, kept apart so the headmaster can tell them apart.
+    ticked: list[str] = []
+    extras_ticked: list[str] = []
+
+
+class SubtopicState(ApiModel):
+    item_text: str
+    done_on: Optional[date] = None
+
+
+class DailyLog(ApiModel):
+    entries: list[DailyLogEntry] = []
+    # Only filled when one chapter (plan_id) is asked for.
+    subtopics: list[SubtopicState] = []
+    # Extra periods planned for the chapter in the Lesson Planner, and when each was done.
+    extras: list[SubtopicState] = []
 
 
 class CompletionChapter(ApiModel):
@@ -290,6 +326,41 @@ class AlertOut(ApiModel):
     raised_at: datetime
 
 
+class CorrectionRequest(ApiModel):
+    class_id: int
+    log_date: date
+    period_no: int
+    reason: str
+
+
+class CorrectionDecision(ApiModel):
+    status: str
+    note: Optional[str] = None
+
+
+class CorrectionOut(ApiModel):
+    correction_id: int
+    teacher_id: str
+    teacher_name: Optional[str] = None
+    class_id: int
+    class_name: Optional[str] = None
+    subject_id: Optional[int] = None
+    subject_name: Optional[str] = None
+    log_date: date
+    period_no: int
+    # What the period is marked as right now, so the headmaster sees what would change.
+    current_status: Optional[str] = None
+    reason: str
+    status: str
+    requested_at: datetime
+    decided_by: Optional[str] = None
+    decided_at: Optional[datetime] = None
+    decision_note: Optional[str] = None
+    unlocked_until: Optional[datetime] = None
+    is_open: bool = False
+    used_at: Optional[datetime] = None
+
+
 class AlertPatch(ApiModel):
     status: str
     closed_reason: Optional[str] = None
@@ -303,6 +374,12 @@ class CurrentLessonRequest(ApiModel):
 class CurrentLessonOut(ApiModel):
     plan_id: int
     topic_name: str
+    # The chapter the plan row is matched to, and where it is taught. The
+    # lesson planner's "Use this" fills its class, subject and chapter boxes
+    # from these; without them it could only say "chapter not matched".
+    chapter_id: Optional[int] = None
+    class_id: Optional[int] = None
+    subject_id: Optional[int] = None
     planned_periods: Optional[int]
     version_no: int
     # The calendar window for this topic — see PlanOut above. Optional for

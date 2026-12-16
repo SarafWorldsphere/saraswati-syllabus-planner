@@ -15,6 +15,7 @@ SCHOOL_TABLES = (
     "syllabus_plan_audit",
     "teaching_log",
     "marking_review",
+    "marking_correction",
 )
 
 # Kept as two statements. Some drivers refuse a script with more than one command.

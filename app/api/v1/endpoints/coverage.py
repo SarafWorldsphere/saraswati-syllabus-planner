@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import Caller, get_session, require_plan_writer
 from app.schemas.common import ItemList
-from app.schemas.school import CompletionReport, CoverageDetail, CoverageRow
+from app.schemas.school import CompletionReport, CoverageDetail, CoverageRow, DailyLog
 from app.services.coverage_service import CoverageService
 from app.utils.lists import item_list
 
@@ -70,3 +70,16 @@ def detail(
     return CoverageService(db, caller).detail(
         class_id, subject_id, block_id, teacher_id
     )
+
+
+@router.get("/log", response_model=DailyLog, summary="Daily Marking entries behind the coverage figures")
+def daily_log(
+    class_id: int,
+    subject_id: int,
+    plan_id: int | None = None,
+    teacher_id: str | None = None,
+    db: Session = Depends(get_session),
+    caller: Caller = Depends(require_plan_writer),
+):
+    return CoverageService(db, caller).daily_log(class_id, subject_id, plan_id, teacher_id)
+
